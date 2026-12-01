@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Goal, GoalEntry, GoalThread } from "$lib/stores/thegoals";
 	import { incrementExcuseCount } from "$lib/stores/thegoals";
-	import { onMount } from "svelte";
+	import { isSleepTime, isValidSleepTime, sleepTimeHint } from "./sleepTime";
 
 	//Each GoalEntry has a GoalId
 	interface Props {
@@ -59,12 +59,18 @@
 	const isNoneGoal = $derived(thread.measurementType === "none");
 	const isCountGoal = $derived(thread.measurementType === "count");
 	const isTimeGoal = $derived(thread.measurementType === "time");
+	const isSleepGoal = $derived(isSleepTime(thread, goal));
+	const invalidSleepValue = $derived(isSleepGoal && !isValidSleepTime(entryValue));
 
 	let excuseCounts = $state<Record<string, number>>({});
 
 	const question = $derived.by(() => {
 		if (isCountGoal) {
 			return `How many ${goal.title || "items"} did you do today?`;
+		}
+
+		if (isSleepGoal) {
+			return "What time did you go to sleep?";
 		}
 
 		if (isTimeGoal) {
@@ -127,9 +133,15 @@
 						: isCountGoal
 							? "Count amount..."
 							: "Disabled for yes/no goal"}
+					step={isSleepGoal ? "any" : undefined}
 					bind:value={entryValue}
 					disabled={isNoneGoal}
 				/>
+				{#if isSleepGoal}
+					<p class={invalidSleepValue ? "mt-1 text-sm text-red-300" : "mt-1 text-sm text-white/60"}>
+						{sleepTimeHint}
+					</p>
+				{/if}
 			</div>
 			{#if isConsequenceActive && goal.hasExcuseOption && thread.excuses.length > 0}
 				<div class="flex flex-col gap-2">
@@ -201,7 +213,8 @@
 		<div class="mt-5 flex justify-center gap-3">
 			<button
 				type="button"
-				class="rounded bg-blue-500/20 px-4 py-2 text-blue-200 hover:bg-blue-500 hover:text-white"
+				class="rounded bg-blue-500/20 px-4 py-2 text-blue-200 hover:bg-blue-500 hover:text-white disabled:opacity-40"
+				disabled={invalidSleepValue}
 				onclick={() =>
 					onUpdate(
 						entry,
@@ -241,7 +254,7 @@
 
 				<button
 					type="button"
-					class="rounded bg-emerald-500/30 px-4 py-2 text-emerald-100 hover:bg-emerald-500 hover:text-white"
+					class="rounded bg-emerald-500/30 px-4 py-2 text-emerald-100 hover:bg-emerald-500 hover:text-white disabled:opacity-40"
 					onclick={() =>
 						onDone(
 							entry,
@@ -272,7 +285,8 @@
 
 				<button
 					type="button"
-					class="rounded bg-emerald-500/30 px-4 py-2 text-emerald-100 hover:bg-emerald-500 hover:text-white"
+					class="rounded bg-emerald-500/30 px-4 py-2 text-emerald-100 hover:bg-emerald-500 hover:text-white disabled:opacity-40"
+					disabled={invalidSleepValue}
 					onclick={() =>
 						onDone(
 							entry,

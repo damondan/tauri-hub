@@ -63,6 +63,7 @@ export interface GoalYear {
 }
 
 export interface Goal {
+	sleepTime?: boolean;
 	goalId: string;
 
 	title?: string;
@@ -106,6 +107,7 @@ export interface GoalThread {
 	color?: string;
 
 	measurementType?: GoalMeasurementType;
+	sleepTime?: boolean;
 
 	isExpanded?: boolean;
 	isPersisted?: boolean;
@@ -144,6 +146,7 @@ export function createTodayDateString(): string {
 export function createEmptyGoal(): Goal {
 	return {
 		goalId: makeId(),
+		sleepTime: false,
 
 		title: '',
 		description: '',

@@ -186,11 +186,11 @@
           }}
           ondragend={() => (draggingId = null)}
           class="group relative flex flex-col bg-white/7.5 rounded-xl border-2 transition-all duration-200 mb-2
-           {draggingId === item.id
-            ? 'opacity-20 border-blue-500'
-            : item.id === firstTodoId
-  ? 'border-l-4 border-l-white shadow-[0_0_10px_rgba(147,197,253,1)]' : 
-            'border-transparent hover:border-white/20'}"
+    {draggingId === item.id
+        ? 'opacity-20 border-blue-500'
+        : item.id === firstTodoId
+            ? 'border-l-4 border-green-600/50 shadow-[0_0_10px_rgba(22,163,74,0.4)]'
+            : 'border-transparent hover:border-green-500/20'}"
         >
           <div class="ml-10 mr-10 flex items-center gap-4 p-4">
             <div

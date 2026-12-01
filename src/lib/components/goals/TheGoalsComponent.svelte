@@ -1,4 +1,12 @@
 <script lang="ts">
+	import {
+		SLEEP_START_HOUR,
+		SLEEP_END_HOUR,
+		isSleepTime,
+		isValidSleepTime,
+		sleepTimeHint,
+		toOvernightHour,
+	} from "./sleepTime";
 	import { onMount } from "svelte";
 	import { fly } from "svelte/transition";
 	import { buttonStyles } from "$lib/styles";
@@ -255,6 +263,10 @@
 		if (thread.measurementType === "none") return false;
 
 		const lowLimit = Number(goal.lowLimit ?? 0);
+
+		if (isSleepTime(thread, goal)) {
+			return isValidSleepTime(lowLimit) && toOvernightHour(value) < toOvernightHour(lowLimit);
+		}
 
 		return value < lowLimit;
 	}
@@ -779,11 +791,18 @@
 		return COUNT_DEFAULT_AXIS_LIMIT;
 	}
 
-	function getYAxisLabels(axisLimit: number): number[] {
+	function getYAxisLabels(sleepAxis: boolean, axisLimit: number): number[] {
+		if (sleepAxis) {
+			return Array.from({ length: SLEEP_END_HOUR - SLEEP_START_HOUR + 1 },
+				(_, index) => SLEEP_START_HOUR + index);
+		}
+
 		return [axisLimit, axisLimit / 2, 0, -axisLimit / 2, -axisLimit];
 	}
 
-	function getYAxisSummary(thread: GoalThread, axisLimit: number): string {
+	function getYAxisSummary(thread: GoalThread, sleepAxis: boolean, axisLimit: number): string {
+		if (sleepAxis) return "Sleep time · 7 PM to 9 AM";
+
 		if (thread.measurementType === "time") {
 			return `Y-axis: 0 to ${formatTimeAxisLabel(axisLimit)}`;
 		}
@@ -814,7 +833,9 @@
 		return `${sign}${hours}h ${minutes}m`;
 	}
 
-	function formatYAxisLabel(thread: GoalThread, value: number): string {
+	function formatYAxisLabel(thread: GoalThread, sleepAxis: boolean, value: number): string {
+		if (sleepAxis) return String(value > 24 ? value - 24 : value);
+
 		if (thread.measurementType === "time") {
 			return formatTimeAxisLabel(value);
 		}
@@ -834,7 +855,12 @@
 		return thread.goals.some((goal) => goal.isInitialized);
 	}
 
-	function getYPercent(value: number, axisLimit: number): number {
+	function getYPercent(sleepAxis: boolean, value: number, axisLimit: number): number {
+		if (sleepAxis) {
+			return ((toOvernightHour(value) - SLEEP_START_HOUR) /
+				(SLEEP_END_HOUR - SLEEP_START_HOUR)) * 100;
+		}
+
 		const zeroLinePercent = 75;
 
 		if (!axisLimit || axisLimit <= 0) return zeroLinePercent;
@@ -916,13 +942,15 @@
 		totalDays: number,
 	): PlottedGoalNode[] {
 		const nodes: PlottedGoalNode[] = [];
+		const sleepAxis = isSleepTime(thread, goal);
 
 		const startDay = getGoalStartDay(goal);
 
 		if (
 			goal.isInitialized &&
 			startDay !== null &&
-			goal.startAmount !== undefined
+			goal.startAmount !== undefined &&
+			(!sleepAxis || isValidSleepTime(goal.startAmount))
 		) {
 			const startEntry = createStartEntry(goal);
 
@@ -932,6 +960,7 @@
 				dayNumber: startDay,
 				xPercent: getXPercent(startDay, totalDays),
 				yPercent: getYPercent(
+					sleepAxis,
 					getGoalNodeYValue(thread, goal, Number(goal.startAmount)),
 					axisLimit,
 				),
@@ -948,16 +977,24 @@
 			for (const entry of day.entries) {
 				if (entry.goalId !== goal.goalId) continue;
 
+				let value = Number(entry.value ?? 0);
+				if (sleepAxis && !isValidSleepTime(value)) {
+					if (entry.status !== "pending" && entry.status !== "not_done") continue;
+					value = Number(goal.measurementAmount ?? SLEEP_START_HOUR);
+					if (!isValidSleepTime(value)) value = SLEEP_START_HOUR;
+				}
+
 				nodes.push({
 					key: entry.entryId,
 					entry,
 					dayNumber: day.dayNumber,
 					xPercent: getXPercent(day.dayNumber, totalDays),
 					yPercent: getYPercent(
+						sleepAxis,
 						getGoalNodeYValue(
 							thread,
 							goal,
-							Number(entry.value ?? 0),
+							value,
 						),
 						axisLimit,
 					),
@@ -1226,8 +1263,18 @@
 		return activeGoal ? [activeGoal] : [];
 	}
 
-	function getThreadLegendGoals(thread: GoalThread): Goal[] {
-		return thread.goals.filter((goal) => goal.isInitialized);
+	function getGraphGroups(thread: GoalThread): { sleepAxis: boolean; goals: Goal[] }[] {
+		const visibleGoals = getVisibleGoalsForThread(thread);
+		const goals = thread.iterateGoalMode
+			? visibleGoals
+			: visibleGoals.filter((goal) => goal.isInitialized);
+		const standardGoals = goals.filter((goal) => !isSleepTime(thread, goal));
+		const sleepGoals = goals.filter((goal) => isSleepTime(thread, goal));
+
+		const groups = [];
+		if (standardGoals.length) groups.push({ sleepAxis: false, goals: standardGoals });
+		if (sleepGoals.length) groups.push({ sleepAxis: true, goals: sleepGoals });
+		return groups;
 	}
 
 	function toggleIterateGoalMode(thread: GoalThread): void {
@@ -1310,6 +1357,15 @@
 	}
 
 	function handleGoalInitClick(thread: GoalThread, goal: Goal): void {
+		if (isSleepTime(thread, goal) &&
+			(!isValidSleepTime(Number(goal.measurementAmount)) ||
+				!isValidSleepTime(Number(goal.lowLimit)) ||
+				!isValidSleepTime(Number(goal.highLimit)) ||
+				(Boolean(goal.startAmount) && !isValidSleepTime(Number(goal.startAmount))))) {
+			showMissingHighLimitWarning(thread.threadId, goal.goalId);
+			return;
+		}
+
 		if (isHighLimitRequired(thread) && !hasValidHighLimit(goal)) {
 			showMissingHighLimitWarning(thread.threadId, goal.goalId);
 			return;
@@ -1319,6 +1375,19 @@
 		}
 
 		initGoal(thread.threadId, goal.goalId);
+	}
+
+	function updateGoalAmount(
+		thread: GoalThread,
+		goal: Goal,
+		field: "startAmount" | "measurementAmount" | "lowLimit" | "highLimit",
+		input: HTMLInputElement,
+	): void {
+		const valid = !isSleepTime(thread, goal) || isValidSleepTime(input.valueAsNumber) ||
+			(field === "startAmount" && input.value === "" && !input.validity.badInput);
+
+		input.setCustomValidity(valid ? "" : sleepTimeHint);
+		if (valid) updateGoalField(thread.threadId, goal.goalId, field, Number(input.value));
 	}
 
 	function isNoneMeasurementThread(thread: GoalThread): boolean {
@@ -1487,7 +1556,7 @@
 					<!-- Level 2: Goal Rows -->
 					{#each thread.goals as goal (goal.goalId)}
 						<div class="rounded-xl bg-white/10 p-3">
-							<div class="flex flex-wrap items-end gap-3">
+							<div class="flex flex-wrap items-end gap-3 goal-settings">
 								<button
 									class="w-8 text-3xl text-white"
 									onclick={() =>
@@ -1623,21 +1692,16 @@
 										type="number"
 										class="w-28 rounded border border-white/20 bg-white/5 px-3 py-2 text-white"
 										placeholder="Start"
-										value={goal.startAmount}
+										value={isSleepTime(thread, goal) && goal.startAmount === 0 ? undefined : goal.startAmount}
+										step={isSleepTime(thread, goal) ? "any" : undefined}
 										disabled={isNoneMeasurementThread(
 											thread,
 										)}
-										oninput={(e) =>
-											updateGoalField(
-												thread.threadId,
-												goal.goalId,
-												"startAmount",
-												Number(
-													(
-														e.target as HTMLInputElement
-													).value,
-												),
-											)}
+										data-goal-amount
+										oninput={(e) => updateGoalAmount(thread, goal, "startAmount", e.currentTarget)}
+										onblur={(e) => {
+											if (isSleepTime(thread, goal)) e.currentTarget.reportValidity();
+										}}
 									/>
 								</div>
 
@@ -1655,21 +1719,16 @@
 										type="number"
 										class="w-28 rounded border border-white/20 bg-white/5 px-3 py-2 text-white"
 										placeholder="Amount"
-										value={goal.measurementAmount}
+										value={isSleepTime(thread, goal) && goal.measurementAmount === 0 ? undefined : goal.measurementAmount}
+										step={isSleepTime(thread, goal) ? "any" : undefined}
 										disabled={isNoneMeasurementThread(
 											thread,
 										)}
-										oninput={(e) =>
-											updateGoalField(
-												thread.threadId,
-												goal.goalId,
-												"measurementAmount",
-												Number(
-													(
-														e.target as HTMLInputElement
-													).value,
-												),
-											)}
+										data-goal-amount
+										oninput={(e) => updateGoalAmount(thread, goal, "measurementAmount", e.currentTarget)}
+										onblur={(e) => {
+											if (isSleepTime(thread, goal)) e.currentTarget.reportValidity();
+										}}
 									/>
 								</div>
 
@@ -1734,21 +1793,16 @@
 										type="number"
 										class="w-24 rounded border border-white/20 bg-white/5 px-3 py-2 text-white"
 										placeholder="Low"
-										value={goal.lowLimit}
+										value={isSleepTime(thread, goal) && goal.lowLimit === 0 ? undefined : goal.lowLimit}
+										step={isSleepTime(thread, goal) ? "any" : undefined}
 										disabled={isNoneMeasurementThread(
 											thread,
 										)}
-										oninput={(e) =>
-											updateGoalField(
-												thread.threadId,
-												goal.goalId,
-												"lowLimit",
-												Number(
-													(
-														e.target as HTMLInputElement
-													).value,
-												),
-											)}
+										data-goal-amount
+										oninput={(e) => updateGoalAmount(thread, goal, "lowLimit", e.currentTarget)}
+										onblur={(e) => {
+											if (isSleepTime(thread, goal)) e.currentTarget.reportValidity();
+										}}
 									/>
 								</div>
 
@@ -1766,21 +1820,16 @@
 										type="number"
 										class="w-24 rounded border border-white/20 bg-white/5 px-3 py-2 text-white"
 										placeholder="High"
-										value={goal.highLimit}
+										value={isSleepTime(thread, goal) && goal.highLimit === 0 ? undefined : goal.highLimit}
+										step={isSleepTime(thread, goal) ? "any" : undefined}
 										disabled={isNoneMeasurementThread(
 											thread,
 										)}
-										oninput={(e) =>
-											updateGoalField(
-												thread.threadId,
-												goal.goalId,
-												"highLimit",
-												Number(
-													(
-														e.target as HTMLInputElement
-													).value,
-												),
-											)}
+										data-goal-amount
+										oninput={(e) => updateGoalAmount(thread, goal, "highLimit", e.currentTarget)}
+										onblur={(e) => {
+											if (isSleepTime(thread, goal)) e.currentTarget.reportValidity();
+										}}
 									/>
 								</div>
 
@@ -1889,12 +1938,29 @@
 									></span>
 								</label>
 
+								{#if thread.measurementType === "time"}
+									<button
+										type="button"
+										role="switch"
+										aria-checked={isSleepTime(thread, goal)}
+										title={sleepTimeHint}
+										class={isSleepTime(thread, goal)
+											? "rounded bg-green-700 px-3 py-1 text-white"
+											: "rounded bg-red-800 px-3 py-1 text-white"}
+										onclick={() => updateGoalField(thread.threadId, goal.goalId, "sleepTime", !isSleepTime(thread, goal))}
+									>
+										ST
+									</button>
+								{/if}
+
 								<div class="flex flex-col">
 									{#if shouldShowMissingHighLimitWarning(thread, goal)}
 										<div
 											class="mb-1 rounded border border-red-400/40 bg-red-500/20 px-2 py-1 text-xs text-red-200"
 										>
-											Entering a high limit is necessary.
+											{isSleepTime(thread, goal)
+											? `Enter a goal amount, low, and high. ${sleepTimeHint}`
+											: "Entering a high limit is necessary."}
 										</div>
 									{:else}
 										<label
@@ -1939,7 +2005,6 @@
 					{#if shouldShowThreadGrid(thread)}
 						{@const axisLimit = getThreadAxisLimit(thread)}
 						{@const dayNumbers = getMonthDayNumbers(thread)}
-						{@const yAxisLabels = getYAxisLabels(axisLimit)}
 
 						<div
 							class="mt-4 rounded-xl border border-white/10 bg-black/30 p-3"
@@ -2016,18 +2081,16 @@
 								</button>
 							</div>
 
-							<div
-								class="mb-2 flex w-full items-center gap-4 text-md text-white/40"
-							>
-								<div class="shrink-0">
-									{getYAxisSummary(thread, axisLimit)}
+							{#each getGraphGroups(thread) as { sleepAxis, goals: graphGoals } (sleepAxis)}
+								{@const yAxisLabels = getYAxisLabels(sleepAxis, axisLimit)}
+								<div class="mb-2 mt-4 text-white/40">
+									{getYAxisSummary(thread, sleepAxis, axisLimit)}
 								</div>
-
 								{#if !thread.iterateGoalMode}
 									<div
-										class="flex flex-1 flex-wrap items-center justify-center gap-3 text-sm text-white/70"
+										class="mb-2 flex flex-wrap items-center justify-center gap-3 text-sm text-white/70"
 									>
-										{#each getThreadLegendGoals(thread) as legendGoal (legendGoal.goalId)}
+										{#each graphGoals as legendGoal (legendGoal.goalId)}
 											<div
 												class="flex items-center gap-2 rounded border border-white/10 bg-white/5 px-2 py-1"
 											>
@@ -2045,306 +2108,317 @@
 										{/each}
 									</div>
 								{/if}
-							</div>
-
-							<div class="grid grid-cols-[4rem_1fr] gap-2">
-								<!-- Y-axis labels -->
-								<div
-									class="relative h-[37rem] border-r border-white/20 pr-2"
-								>
-									{#each yAxisLabels as label}
-										<div
-											class="absolute right-2 -translate-y-1/2 text-xs text-white/50"
-											style:top={getYPercent(
-												label,
-												axisLimit,
-											) + "%"}
-										>
-											{formatYAxisLabel(thread, label)}
-										</div>
-									{/each}
-								</div>
-
-								<!-- Grid area -->
-								<div
-									class="relative h-[37rem] border border-white/20 bg-white/5"
-								>
-									<!-- Horizontal grid lines -->
-									{#each yAxisLabels as label}
-										<div
-											class="absolute left-0 w-full border-t border-white/10"
-											style:top={getYPercent(
-												label,
-												axisLimit,
-											) + "%"}
-										></div>
-									{/each}
-
-									<!-- Zero line -->
+								<div class="grid grid-cols-[4rem_1fr] gap-2">
+									<!-- Y-axis labels -->
 									<div
-										class="absolute left-0 w-full border-t-2 border-white/40"
-										style:top={getYPercent(0, axisLimit) +
-											"%"}
-									></div>
-
-									<!-- Vertical day lines -->
-									{#each dayNumbers as dayNumber}
-										<div
-											class="absolute top-0 h-full border-l border-white/10"
-											style:left={((dayNumber - 1) /
-												Math.max(
-													dayNumbers.length - 1,
-													1,
-												)) *
-												100 +
-												"%"}
-										></div>
-									{/each}
-
-									<!-- Goal lines and nodes -->
-									{#each getVisibleGoalsForThread(thread) as plottedGoal (plottedGoal.goalId)}
-										{@const plottedNodes =
-											getPlottedNodesForGoal(
-												thread,
-												plottedGoal,
-												axisLimit,
-												dayNumbers.length,
-											)}
-										{@const highLimitPercent = getYPercent(
-											Number(plottedGoal.highLimit ?? 0),
-											axisLimit,
-										)}
-										{@const lowLimitPercent = getYPercent(
-											Number(plottedGoal.lowLimit ?? 0),
-											axisLimit,
-										)}
-										{@const measurementAmountPercent =
-											getYPercent(
-												Number(
-													plottedGoal.measurementAmount ??
-														0,
-												),
-												axisLimit,
-											)}
-										{@const goalLabelYOffset =
-											getGoalLabelYOffset(
-												thread,
-												plottedGoal,
-											)}
-
-										{#if thread.iterateGoalMode && thread.measurementType !== "none"}
-											<!-- Goal amount guide -->
+										class="relative h-[37rem] border-r border-white/20 pr-2"
+									>
+										{#each yAxisLabels as label}
 											<div
-												class="pointer-events-none absolute left-0 w-full border-t border-green-500 opacity-80"
-												style:top={measurementAmountPercent +
-													"%"}
-											></div>
-
-											<div
-												class="pointer-events-none absolute left-2 rounded bg-black/80 px-2 py-0.5 text-sm text-green-500"
-												style:top={"calc(" +
-													measurementAmountPercent +
-													"% + " +
-													goalLabelYOffset +
-													"px)"}
+												class="absolute right-2 -translate-y-1/2 text-xs text-white/50"
+												style:top={getYPercent(
+													sleepAxis,
+													label,
+													axisLimit,
+												) + "%"}
 											>
-												Goal {plottedGoal.measurementAmount}
+												{formatYAxisLabel(thread, sleepAxis, label)}
 											</div>
-											<!-- High limit guide -->
+										{/each}
+									</div>
+
+									<!-- Grid area -->
+									<div
+										class="relative h-[37rem] border border-white/20 bg-white/5"
+									>
+										<!-- Horizontal grid lines -->
+										{#each yAxisLabels as label}
 											<div
-												class="pointer-events-none absolute left-0 w-full border-2 border-dashed opacity-60"
-												style:top={highLimitPercent +
-													"%"}
-												style:border-color={plottedGoal.color ??
-													"#ffffff"}
+												class="absolute left-0 w-full border-t border-white/10"
+												style:top={getYPercent(
+													sleepAxis,
+													label,
+													axisLimit,
+												) + "%"}
 											></div>
+										{/each}
 
+										{#if !sleepAxis}
+											<!-- Zero line -->
 											<div
-												class="pointer-events-none absolute left-2 -translate-y-1/2 rounded bg-black/80 px-2 py-0.5 text-sm"
-												style:top={highLimitPercent +
-													"%"}
-												style:color="#ffffff"
-											>
-												High {plottedGoal.highLimit}
-											</div>
-
-											<!-- Low limit guide -->
-											<div
-												class="pointer-events-none absolute left-0 w-full border-2 border-dashed opacity-60"
-												style:top={lowLimitPercent +
-													"%"}
-												style:border-color={plottedGoal.color ??
-													"#ffffff"}
+												class="absolute left-0 w-full border-t-2 border-white/40"
+												style:top={getYPercent(sleepAxis, 0, axisLimit) + "%"}
 											></div>
-
-											<div
-												class="pointer-events-none absolute left-2 -translate-y-1/2 rounded bg-black/80 px-2 py-0.5 text-sm"
-												style:top={lowLimitPercent +
-													"%"}
-												style:color="#ffffff"
-											>
-												Low {plottedGoal.lowLimit}
-											</div>
 										{/if}
-										{@const latestNode =
-											getLatestPlottedNode(plottedNodes)}
-										{#if latestNode}
-											<!-- Latest value horizontal guide -->
+
+										<!-- Vertical day lines -->
+										{#each dayNumbers as dayNumber}
 											<div
-												class="pointer-events-none absolute left-0 w-full"
-												style:top={latestNode.yPercent +
+												class="absolute top-0 h-full border-l border-white/10"
+												style:left={((dayNumber - 1) /
+													Math.max(
+														dayNumbers.length - 1,
+														1,
+													)) *
+													100 +
 													"%"}
 											></div>
+										{/each}
 
-											<div
-												class="pointer-events-none absolute left-2 -translate-y-1/2 rounded bg-black/80 px-2 py-0.5 text-sm text-white"
-												style:top={latestNode.yPercent +
-													"%"}
-											>
-												{latestNode.entry.value}
-											</div>
-										{/if}
-										<!-- Line layer -->
-										<svg
-											class="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-										>
-											{#each plottedNodes as node, index (node.key)}
-												{#if index > 0}
-													{@const previousNode =
-														plottedNodes[index - 1]}
-
-													{#if node.entry.isConsequenceActive}
-														<line
-															x1={previousNode.xPercent +
-																"%"}
-															y1={previousNode.yPercent +
-																"%"}
-															x2={node.xPercent +
-																"%"}
-															y2={node.yPercent +
-																"%"}
-															stroke={getEntryLineColor(
-																node.entry,
-																plottedGoal,
-															)}
-															stroke-width="2"
-															stroke-linecap="round"
-															opacity={node.isPending
-																? "0.45"
-																: "0.9"}
-															transform="translate(0,-3)"
-														/>
-
-														<line
-															x1={previousNode.xPercent +
-																"%"}
-															y1={previousNode.yPercent +
-																"%"}
-															x2={node.xPercent +
-																"%"}
-															y2={node.yPercent +
-																"%"}
-															stroke={getEntryLineColor(
-																node.entry,
-																plottedGoal,
-															)}
-															stroke-width="2"
-															stroke-linecap="round"
-															opacity={node.isPending
-																? "0.45"
-																: "0.9"}
-															transform="translate(0,3)"
-														/>
-													{:else}
-														<line
-															x1={previousNode.xPercent +
-																"%"}
-															y1={previousNode.yPercent +
-																"%"}
-															x2={node.xPercent +
-																"%"}
-															y2={node.yPercent +
-																"%"}
-															stroke={getEntryLineColor(
-																node.entry,
-																plottedGoal,
-															)}
-															stroke-width="2"
-															stroke-linecap="round"
-															opacity={node.isPending
-																? "0.45"
-																: "0.9"}
-														/>
-													{/if}
-												{/if}
-											{/each}
-										</svg>
-
-										<!-- Node layer -->
-										{#each plottedNodes as node (node.key)}
-											{#if node.entry.progressMarker}
-												<div
-													class="pointer-events-none absolute top-0 h-full w-px bg-white/30"
-													style:left={node.xPercent +
-														"%"}
-												></div>
-											{/if}
+										<!-- Goal lines and nodes -->
+										{#each graphGoals as plottedGoal (plottedGoal.goalId)}
+											{@const plottedNodes =
+												getPlottedNodesForGoal(
+													thread,
+													plottedGoal,
+													axisLimit,
+													dayNumbers.length,
+												)}
+											{@const highLimitPercent = getYPercent(
+												sleepAxis,
+												Number(plottedGoal.highLimit ?? 0),
+												axisLimit,
+											)}
+											{@const lowLimitPercent = getYPercent(
+												sleepAxis,
+												Number(plottedGoal.lowLimit ?? 0),
+												axisLimit,
+											)}
+											{@const measurementAmountPercent =
+												getYPercent(
+													sleepAxis,
+													Number(
+														plottedGoal.measurementAmount ??
+															0,
+													),
+													axisLimit,
+												)}
+											{@const goalLabelYOffset =
+												getGoalLabelYOffset(
+													thread,
+													plottedGoal,
+												)}
 
 											{#if thread.iterateGoalMode && thread.measurementType !== "none"}
+												{#if !sleepAxis || isValidSleepTime(Number(plottedGoal.measurementAmount))}
+													<!-- Goal amount guide -->
+													<div
+														class="pointer-events-none absolute left-0 w-full border-t border-green-500 opacity-80"
+														style:top={measurementAmountPercent +
+															"%"}
+													></div>
+
+													<div
+														class="pointer-events-none absolute left-2 rounded bg-black/80 px-2 py-0.5 text-sm text-green-500"
+														style:top={"calc(" +
+															measurementAmountPercent +
+															"% + " +
+															goalLabelYOffset +
+															"px)"}
+													>
+														Goal {plottedGoal.measurementAmount}
+													</div>
+												{/if}
+												{#if !sleepAxis || isValidSleepTime(Number(plottedGoal.highLimit))}
+													<!-- High limit guide -->
+													<div
+														class="pointer-events-none absolute left-0 w-full border-2 border-dashed opacity-60"
+														style:top={highLimitPercent +
+															"%"}
+														style:border-color={plottedGoal.color ??
+															"#ffffff"}
+													></div>
+
+													<div
+														class="pointer-events-none absolute left-2 -translate-y-1/2 rounded bg-black/80 px-2 py-0.5 text-sm"
+														style:top={highLimitPercent +
+															"%"}
+														style:color="#ffffff"
+													>
+														High {plottedGoal.highLimit}
+													</div>
+												{/if}
+
+												{#if !sleepAxis || isValidSleepTime(Number(plottedGoal.lowLimit))}
+													<!-- Low limit guide -->
+													<div
+														class="pointer-events-none absolute left-0 w-full border-2 border-dashed opacity-60"
+														style:top={lowLimitPercent +
+															"%"}
+														style:border-color={plottedGoal.color ??
+															"#ffffff"}
+													></div>
+
+													<div
+														class="pointer-events-none absolute left-2 -translate-y-1/2 rounded bg-black/80 px-2 py-0.5 text-sm"
+														style:top={lowLimitPercent +
+															"%"}
+														style:color="#ffffff"
+													>
+														Low {plottedGoal.lowLimit}
+													</div>
+												{/if}
+											{/if}
+											{@const latestNode =
+												getLatestPlottedNode(plottedNodes)}
+											{#if latestNode && (!sleepAxis || isValidSleepTime(Number(latestNode.entry.value)))}
+												<!-- Latest value horizontal guide -->
 												<div
-													class="pointer-events-none absolute -translate-x-1/2 rounded bg-black/80 px-2 py-0.5 text-sm font-bold text-white/50"
-													style:left={node.xPercent +
+													class="pointer-events-none absolute left-0 w-full"
+													style:top={latestNode.yPercent +
 														"%"}
-													style:top={"calc(" +
-														node.yPercent +
-														"% - 32px)"}
+												></div>
+
+												<div
+													class="pointer-events-none absolute left-2 -translate-y-1/2 rounded bg-black/80 px-2 py-0.5 text-sm text-white"
+													style:top={latestNode.yPercent +
+														"%"}
 												>
-													{node.entry.value ?? ""}
+													{latestNode.entry.value}
 												</div>
 											{/if}
+											<!-- Line layer -->
+											<svg
+												class="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+											>
+												{#each plottedNodes as node, index (node.key)}
+													{#if index > 0}
+														{@const previousNode =
+															plottedNodes[index - 1]}
 
-											<GoalEntryNode
-												entry={node.entry}
-												xPercent={node.xPercent}
-												yPercent={node.yPercent}
-												hoverWidthPercent={100 / Math.max(dayNumbers.length - 1, 1)}
-												color={node.color}
-												isPending={node.isPending}
-												onOpen={(entry) => {
-													if (!thread.iterateGoalMode)
-														return;
+														{#if node.entry.isConsequenceActive}
+															<line
+																x1={previousNode.xPercent +
+																	"%"}
+																y1={previousNode.yPercent +
+																	"%"}
+																x2={node.xPercent +
+																	"%"}
+																y2={node.yPercent +
+																	"%"}
+																stroke={getEntryLineColor(
+																	node.entry,
+																	plottedGoal,
+																)}
+																stroke-width="2"
+																stroke-linecap="round"
+																opacity={node.isPending
+																	? "0.45"
+																	: "0.9"}
+																transform="translate(0,-3)"
+															/>
 
-													openGoalEntryEditor(
-														thread,
-														plottedGoal,
-														entry,
-													);
-												}}
-											/>
+															<line
+																x1={previousNode.xPercent +
+																	"%"}
+																y1={previousNode.yPercent +
+																	"%"}
+																x2={node.xPercent +
+																	"%"}
+																y2={node.yPercent +
+																	"%"}
+																stroke={getEntryLineColor(
+																	node.entry,
+																	plottedGoal,
+																)}
+																stroke-width="2"
+																stroke-linecap="round"
+																opacity={node.isPending
+																	? "0.45"
+																	: "0.9"}
+																transform="translate(0,3)"
+															/>
+														{:else}
+															<line
+																x1={previousNode.xPercent +
+																	"%"}
+																y1={previousNode.yPercent +
+																	"%"}
+																x2={node.xPercent +
+																	"%"}
+																y2={node.yPercent +
+																	"%"}
+																stroke={getEntryLineColor(
+																	node.entry,
+																	plottedGoal,
+																)}
+																stroke-width="2"
+																stroke-linecap="round"
+																opacity={node.isPending
+																	? "0.45"
+																	: "0.9"}
+															/>
+														{/if}
+													{/if}
+												{/each}
+											</svg>
+
+											<!-- Node layer -->
+											{#each plottedNodes as node (node.key)}
+												{#if node.entry.progressMarker}
+													<div
+														class="pointer-events-none absolute top-0 h-full w-px bg-white/30"
+														style:left={node.xPercent +
+															"%"}
+													></div>
+												{/if}
+
+												{#if thread.iterateGoalMode && thread.measurementType !== "none"}
+													<div
+														class="pointer-events-none absolute -translate-x-1/2 rounded bg-black/80 px-2 py-0.5 text-sm font-bold text-white/50"
+														style:left={node.xPercent +
+															"%"}
+														style:top={"calc(" +
+															node.yPercent +
+															"% - 32px)"}
+													>
+														{node.entry.value ?? ""}
+													</div>
+												{/if}
+
+												<GoalEntryNode
+													entry={node.entry}
+													xPercent={node.xPercent}
+													yPercent={node.yPercent}
+													hoverWidthPercent={100 / Math.max(dayNumbers.length - 1, 1)}
+													color={node.color}
+													isPending={node.isPending}
+													onOpen={(entry) => {
+														if (!thread.iterateGoalMode)
+															return;
+
+														openGoalEntryEditor(
+															thread,
+															plottedGoal,
+															entry,
+														);
+													}}
+												/>
+											{/each}
 										{/each}
-									{/each}
-								</div>
+									</div>
 
-								<div></div>
+									<div></div>
 
-								<!-- X-axis day labels -->
-								<div class="relative h-8">
-									{#each dayNumbers as dayNumber}
-										<div
-											class="absolute -translate-x-1/2 text-lg text-white/50"
-											style:left={((dayNumber - 1) /
-												Math.max(
-													dayNumbers.length - 1,
-													1,
-												)) *
-												100 +
-												"%"}
-										>
-											{dayNumber}
-										</div>
-									{/each}
+									<!-- X-axis day labels -->
+									<div class="relative h-8">
+										{#each dayNumbers as dayNumber}
+											<div
+												class="absolute -translate-x-1/2 text-lg text-white/50"
+												style:left={((dayNumber - 1) /
+													Math.max(
+														dayNumbers.length - 1,
+														1,
+													)) *
+													100 +
+													"%"}
+											>
+												{dayNumber}
+											</div>
+										{/each}
+									</div>
 								</div>
-							</div>
+							{/each}
 						</div>
 					{/if}
 				</div>
