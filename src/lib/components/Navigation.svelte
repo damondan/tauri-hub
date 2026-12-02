@@ -26,18 +26,17 @@
 
 	const tabs = [
 		{ path: "/", label: "Services" },
+		{ path: "/personal", label: "PersArt" },
+		{ path: "/professional", label: "ProfArt" },
 		{ path: "/thegoals", label: "Goals" },
 		{ path: "/finances", label: "Finance" },
 		{ path: "/projects", label: "Logs" },
 		{ path: "/todo", label: "ToDo" },
 		{ path: "/howto", label: "HowTo" },
 		{ path: "/commands", label: "Commands" },
-		//{ path: "/articulate", label: "Articulate" },
 		{ path: "/workspace_a", label: "XSpaceA" },
 		{ path: "/workspace_b", label: "XSpaceB" },
 		{ path: "/notifications", label: "Notifs" },
-		{ path: "/personal", label: "PersArt" },
-		{ path: "/professional", label: "ProfArt" },
 	];
 
 	onMount(() => {
