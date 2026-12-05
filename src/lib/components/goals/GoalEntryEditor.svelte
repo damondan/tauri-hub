@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Goal, GoalEntry, GoalThread } from "$lib/stores/thegoals";
 	import { incrementExcuseCount } from "$lib/stores/thegoals";
-	import { isSleepTime, isValidSleepTime, sleepTimeHint } from "./sleepTime";
+	import { isSleepTime, isValidSleepTime } from "./sleepTime";
 
 	//Each GoalEntry has a GoalId
 	interface Props {
@@ -111,7 +111,7 @@
 				</label>
 
 				<textarea
-					rows="3"
+					rows="8"
 					class="resize-none rounded border border-white/20 bg-white/5 px-3 py-2 text-white placeholder-white/30"
 					placeholder="Will you be modifying goals or have any notes for today ?"
 					bind:value={entryDescription}
@@ -137,11 +137,6 @@
 					bind:value={entryValue}
 					disabled={isNoneGoal}
 				/>
-				{#if isSleepGoal}
-					<p class={invalidSleepValue ? "mt-1 text-sm text-red-300" : "mt-1 text-sm text-white/60"}>
-						{sleepTimeHint}
-					</p>
-				{/if}
 			</div>
 			{#if isConsequenceActive && goal.hasExcuseOption && thread.excuses.length > 0}
 				<div class="flex flex-col gap-2">

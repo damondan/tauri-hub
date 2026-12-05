@@ -2,7 +2,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { fly } from "svelte/transition";
-  import { getMonthName } from "$lib/stores/general";
+  import { getDaysInMonth, getMonthName } from "$lib/stores/general";
   import MonthSliderStatus from "$lib/components/MonthSliderStatus.svelte";
 
   import {
@@ -60,23 +60,26 @@
 
   const dayHeaders = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-  // onMount(): void - Fix this - it is regenerating some crazy shit.
   onMount(() => {
     displayDay = todayDate.getDate();
-    displayYear = todayDate.getFullYear();
-    displayMonth = todayDate.getMonth() + 1;
-
-    const currentData = $calendarData;
-
-    const needsRegeneration = currentData.length === 0;
-
-    if (needsRegeneration) {
-      console.log("IN regeneration");
-    }
-
-    // Always safe to call
-    generateCalendarStructureToDate(todayDate);
+    showMonth(todayDate);
   });
+
+  function ensureMonthExists(date: Date) {
+    const year = date.getFullYear();
+    const month = date.getMonth() + 1;
+    const storedMonth = getDaysInMonthCal($calendarData, month, year);
+
+    if (storedMonth?.days.length !== getDaysInMonth(year, month)) {
+      generateCalendarStructureToDate(date);
+    }
+  }
+
+  function showMonth(date: Date) {
+    ensureMonthExists(date);
+    displayYear = date.getFullYear();
+    displayMonth = date.getMonth() + 1;
+  }
 
   // getFirstDayOfMonth(year: number, month: number): number
   function getFirstDayOfMonth(year: number, month: number): number {
@@ -85,22 +88,12 @@
 
   // prevMonth(): void
   function prevMonth() {
-    if (displayMonth === 1) {
-      displayMonth = 12;
-      displayYear--;
-    } else {
-      displayMonth--;
-    }
+    showMonth(new Date(displayYear, displayMonth - 2, 1));
   }
 
   // nextMonth(): void
   function nextMonth() {
-    if (displayMonth === 12) {
-      displayMonth = 1;
-      displayYear++;
-    } else {
-      displayMonth++;
-    }
+    showMonth(new Date(displayYear, displayMonth, 1));
   }
 
   let calendarDays = $derived.by(() => {
@@ -466,24 +459,35 @@
         <button
           class="w-20 h-10 rounded-2xl text-white bg-yellow-400 hover:bg-yellow-900"
           onclick={() => {
-             let fwdEntry = $state<CalendarFinanceDayEntry>({
-                  id: "",
-                  name: "",
-                  amount: "",
-                  datePaid: "",
-                  dateDue: "",
-                  isPaycheck: false,
-                  note: "",
-                });
-            console.log("onclick selectedEntry:", selectedEntry);
+            if (!selectedDayMonthYear) return;
+
+            const { dayNum, month, year } = selectedDayMonthYear;
+            const targetDate = new Date(year, month, 1);
+            const targetYear = targetDate.getFullYear();
+            const targetMonth = targetDate.getMonth() + 1;
+            const targetDay = Math.min(
+              dayNum,
+              getDaysInMonth(targetYear, targetMonth),
+            );
+            ensureMonthExists(targetDate);
+
+            const fwdEntry: CalendarFinanceDayEntry = {
+              id: "",
+              name: "",
+              amount: "",
+              datePaid: "",
+              dateDue: "",
+              isPaycheck: false,
+              note: "",
+            };
             addOrUpdateFinancial(
               payType,
               payName,
               payAmount,
               "",
-              selectedDayMonthYear!.dayNum,
-              selectedDayMonthYear!.month+1,
-              selectedDayMonthYear!.year,
+              targetDay,
+              targetMonth,
+              targetYear,
               "",
               fwdEntry,
             );
@@ -500,7 +504,6 @@
             selectedEntry.isPaycheck = false;
             selectedEntry.note = "";
             showDayCalendarDialog = false;
-            
           }}>Fwd</button>
 
         <button

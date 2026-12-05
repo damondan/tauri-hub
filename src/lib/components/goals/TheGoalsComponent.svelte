@@ -4,7 +4,6 @@
 		SLEEP_END_HOUR,
 		isSleepTime,
 		isValidSleepTime,
-		sleepTimeHint,
 		toOvernightHour,
 	} from "./sleepTime";
 	import { onMount } from "svelte";
@@ -1386,7 +1385,6 @@
 		const valid = !isSleepTime(thread, goal) || isValidSleepTime(input.valueAsNumber) ||
 			(field === "startAmount" && input.value === "" && !input.validity.badInput);
 
-		input.setCustomValidity(valid ? "" : sleepTimeHint);
 		if (valid) updateGoalField(thread.threadId, goal.goalId, field, Number(input.value));
 	}
 
@@ -1943,7 +1941,6 @@
 										type="button"
 										role="switch"
 										aria-checked={isSleepTime(thread, goal)}
-										title={sleepTimeHint}
 										class={isSleepTime(thread, goal)
 											? "rounded bg-green-700 px-3 py-1 text-white"
 											: "rounded bg-red-800 px-3 py-1 text-white"}
@@ -1959,7 +1956,7 @@
 											class="mb-1 rounded border border-red-400/40 bg-red-500/20 px-2 py-1 text-xs text-red-200"
 										>
 											{isSleepTime(thread, goal)
-											? `Enter a goal amount, low, and high. ${sleepTimeHint}`
+											? "Enter a goal amount, low, and high."
 											: "Entering a high limit is necessary."}
 										</div>
 									{:else}
@@ -2115,7 +2112,7 @@
 									>
 										{#each yAxisLabels as label}
 											<div
-												class="absolute right-2 -translate-y-1/2 text-xs text-white/50"
+												class="absolute right-2 -translate-y-1/2 text-md text-white/50"
 												style:top={getYPercent(
 													sleepAxis,
 													label,
