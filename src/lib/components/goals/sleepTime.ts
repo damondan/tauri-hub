@@ -1,6 +1,6 @@
 import type { Goal, GoalThread } from "$lib/stores/thegoals";
 
-export const SLEEP_START_HOUR = 19;
+export const SLEEP_START_HOUR = 18;
 export const SLEEP_END_HOUR = 33;
 
 export function isSleepTime(thread: GoalThread, goal: Goal): boolean {
@@ -8,9 +8,9 @@ export function isSleepTime(thread: GoalThread, goal: Goal): boolean {
 }
 
 export function toOvernightHour(value: number): number {
-	return value < 19 ? value + 24 : value;
+	return value < 18 ? value + 24 : value;
 }
 
 export function isValidSleepTime(value: number): boolean {
-	return (value >= 19 && value < 25) || (value >= 1 && value <= 9);
+	return (value >= 18 && value < 25) || (value >= 1 && value <= 9);
 }
