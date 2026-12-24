@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DimButton from "./DimButton.svelte";
   import { autoResize } from "$lib/utils/textareaResize";
   import { appProfState } from "$lib/stores/state.svelte";
   import { onMount } from "svelte";
@@ -319,7 +320,7 @@
 <!-- Top level -->
 {#each getOrderedLevelOneEntries($profGoalHighlights) as [id, levelOne], index (id)}
   <div
-    class="w-full flex flex-col gap-0 mb-5 pb-5 font-mono"
+    class="w-full flex flex-col gap-0 mb-5 pb-5 font-mono transition-opacity {levelOne.dimmed ? 'opacity-40 has-[:focus-visible]:opacity-100' : ''}"
     draggable="true"
     ondragstart={(e) => onTopDragStart(e, id)}
     ondragover={onDragOver}
@@ -372,6 +373,16 @@ focus:outline-none focus:ring-1 focus:ring-indigo-300 focus:shadow-[0_0_20px_rgb
         >
           ⠿
         </div>
+      </div>
+      <div class="ml-4 self-center">
+        <DimButton
+          label="Dim highlight"
+          activeClass="bg-indigo-400/20"
+          dimmed={levelOne.dimmed}
+          onclick={() => {
+            $profGoalHighlights[id].dimmed = !levelOne.dimmed;
+          }}
+        />
       </div>
     </div>
 

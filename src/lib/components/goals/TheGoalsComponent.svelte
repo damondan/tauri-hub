@@ -1086,19 +1086,25 @@
 			return;
 		}
 
-		updateRealGoalEntry(thread.threadId, goal.goalId, entry.entryId, {
+		const restoredCount = updateRealGoalEntry(thread.threadId, goal.goalId, entry.entryId, {
 			value: recordedValue,
 			description,
 			isCompleted: true,
-			isSucceeded: true,
-			hasFailed: false,
+			isSucceeded: !wentBelowLowLimit,
+			hasFailed: wentBelowLowLimit,
 			status: thread.measurementType === "none" ? "yes" : "done",
 			isConsequenceActive: shouldActivateConsequence,
 			consequenceDescription,
 			progressMarker,
 		});
 
-		if (wentBelowLowLimit) {
+		if (restoredCount !== undefined) {
+			openInfoModal(
+				"failureCount",
+				"4-Day Streak!",
+				`You completed your goal four days in a row. Your failure count went up by one to ${restoredCount}.`,
+			);
+		} else if (wentBelowLowLimit && !entry.hasFailed) {
 			const nextFailureCount = decreaseGoalFailureCount(
 				thread.threadId,
 				goal.goalId,
@@ -1413,13 +1419,68 @@
 
 		return value;
 	}
+
+	let scheduleInfo: HTMLDialogElement;
+	const toolbarButtonClass =
+		"rounded border border-white/30 bg-white/10 px-3 py-2 text-sm text-white/40 hover:bg-black/70 hover:text-white/80";
 </script>
+
+<dialog
+	bind:this={scheduleInfo}
+	aria-labelledby="schedule-info-title"
+	class="m-auto w-[min(32rem,92vw)] rounded-xl border border-white/20 bg-zinc-900 p-6 text-white shadow-xl backdrop:bg-black/70"
+>
+	<h2 id="schedule-info-title" class="text-xl font-semibold">How often does a goal repeat?</h2>
+	<p class="mt-3 text-white/80">
+		The goal starts on its start date. The number tells you how many days,
+		weeks, or months to wait before it repeats.
+	</p>
+	<p class="mt-3 text-white/80">
+		For example, starting January 1, <strong>Day 2</strong> means every other
+		day (Jan 1, 3, 5…). <strong>Day 4</strong> means every four days (Jan 1, 5, 9…).
+	</p>
+	<table class="my-4 w-full text-left text-sm">
+		<caption class="mb-2 text-left font-semibold">Next date after a January 1 start</caption>
+		<thead class="bg-white/10">
+			<tr>
+				{#each ["Number", "Day", "Week", "Month"] as heading}
+					<th scope="col" class="p-2">{heading}</th>
+				{/each}
+			</tr>
+		</thead>
+		<tbody>
+			{#each ["Feb", "Mar", "Apr", "May"] as month, index}
+				{@const amount = index + 1}
+				<tr class="border-b border-white/10">
+					<th scope="row" class="p-2">{amount}</th>
+					<td class="p-2">Jan {1 + amount}</td>
+					<td class="p-2">Jan {1 + 7 * amount}</td>
+					<td class="p-2">{month} 1</td>
+				</tr>
+			{/each}
+		</tbody>
+	</table>
+	<p class="text-sm text-white/75">
+		Weekly goals repeat on the same weekday. Monthly goals repeat on the
+		same day of the month. If that date is missing, the goal skips that
+		month. For example, Month 1 starting January 31 repeats on March 31.
+	</p>
+	<form method="dialog" class="mt-5 text-right">
+		<button class="rounded border border-white/30 bg-white/10 px-3 py-2 text-sm hover:bg-white/20">Close</button>
+	</form>
+</dialog>
 
 <div class="mb-6 flex items-center justify-end gap-3">
 	<button
-		class="rounded border border-white/30 bg-white/10 px-3 py-2 text-sm text-white/40 hover:bg-black/70 hover:text-white/80"
-		onclick={openAllRows}
+		type="button"
+		class="mr-auto {toolbarButtonClass}"
+		aria-haspopup="dialog"
+		onclick={() => scheduleInfo.showModal()}
 	>
+		Info
+	</button>
+
+	<button class={toolbarButtonClass} onclick={openAllRows}>
 		Open All
 	</button>
 
@@ -2377,7 +2438,7 @@
 													entry={node.entry}
 													xPercent={node.xPercent}
 													yPercent={node.yPercent}
-													hoverWidthPercent={100 / Math.max(dayNumbers.length - 1, 1)}
+													hoverWidthPercent={175 / Math.max(dayNumbers.length - 1, 1)}
 													color={node.color}
 													isPending={node.isPending}
 													onOpen={(entry) => {

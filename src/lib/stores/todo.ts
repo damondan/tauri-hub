@@ -21,6 +21,7 @@ export interface TodoItem {
 	date: string; // YYYY-MM-DD
 	title: string;
 	rows: TodoRow[];
+	dimmed?: boolean;
 }
 
 export const todosByDate = writable<Record<string, TodoItem[]>>({});
@@ -45,6 +46,15 @@ export function removeTodoItem(date: string, itemId: string): void {
 		else next[date] = nextList;
 		return next;
 	});
+}
+
+export function toggleTodoDim(date: string, itemId: string): void {
+	todosByDate.update((map) => ({
+		...map,
+		[date]: map[date].map((item) =>
+			item.id === itemId ? { ...item, dimmed: !item.dimmed } : item
+		)
+	}));
 }
 
 // Update TodoItem title

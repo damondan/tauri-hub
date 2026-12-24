@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DimButton from "./DimButton.svelte";
   import { onMount } from "svelte";
   import { todayKey } from "$lib/stores/general";
   import {
@@ -8,6 +9,7 @@
     updateTodoTitle,
     updateTodoRowText,
     toggleTodoRow,
+    toggleTodoDim,
     deleteTodoRow,
     removeTodoItem,
     todoField1,
@@ -188,6 +190,8 @@
           class="group relative flex flex-col bg-white/7.5 rounded-xl border-2 transition-all duration-200 mb-2
     {draggingId === item.id
         ? 'opacity-20 border-blue-500'
+        : item.dimmed
+            ? 'opacity-40 has-[:focus-visible]:opacity-100 border-transparent'
         : item.id === firstTodoId
             ? 'border-l-4 border-green-600/50 shadow-[0_0_10px_rgba(22,163,74,0.4)]'
             : 'border-transparent hover:border-green-500/20'}"
@@ -234,6 +238,11 @@
 
             <div class="flex gap-2" onclick={(e) => e.stopPropagation()}>
             <!--item.id is the TodoItem.id and item is the rows:TodoRow[] for that item.id-->
+              <DimButton
+                label="Dim to-do"
+                dimmed={item.dimmed}
+                onclick={() => toggleTodoDim(date, item.id)}
+              />
               <button
                 class="px-4 py-1 rounded-lg text-white font-medium transition-colors {allRowsCompleted(
                   item,

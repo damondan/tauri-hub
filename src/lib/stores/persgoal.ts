@@ -40,6 +40,7 @@ export interface HighlightLevel2 {
 }
 
 export interface HighlightLevel1 {
+    dimmed?: boolean;
     text: string;
     children: Record<string, HighlightLevel2>;
 }

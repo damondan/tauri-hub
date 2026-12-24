@@ -431,12 +431,26 @@ export function updateGoalField<K extends keyof Goal>(
 	});
 }
 
+// Count only newly completed four-day blocks, including when filling a gap.
+function earnsFailureRecovery(days: Set<number>, date: number): boolean {
+	if (days.has(date)) return false;
+
+	let before = 0;
+	let after = 0;
+	while (days.has(date - before - 1)) before++;
+	while (days.has(date + after + 1)) after++;
+
+	// Full blocks on either side were already counted, even at the cap.
+	return (before % 4) + 1 + (after % 4) >= 4;
+}
+
 export function updateRealGoalEntry(
 	threadId: string,
 	goalId: string,
 	entryId: string,
 	updates: Partial<GoalEntry>,
-) {
+): number | undefined {
+	let restoredCount: number | undefined;
 	goalData.update((threads) => {
 		return threads.map((thread) => {
 			if (thread.threadId !== threadId) return thread;
@@ -470,6 +484,8 @@ export function updateRealGoalEntry(
 			}
 
 			const updatedCalendar = { ...thread.goalCalendar };
+			const successfulDays = new Set<number>();
+			let completedDay: number | undefined;
 
 			for (const yearKey of Object.keys(updatedCalendar)) {
 				const year = updatedCalendar[Number(yearKey)];
@@ -477,12 +493,14 @@ export function updateRealGoalEntry(
 				for (const month of year.months) {
 					for (const day of month.days) {
 						day.entries = day.entries.map((entry) => {
-							if (
-								entry.goalId !== goalId ||
-								entry.entryId !== entryId
-							) {
-								return entry;
+							if (entry.goalId !== goalId) return entry;
+							if (updates.isSucceeded) {
+								// Calendar dates stay consecutive across daylight saving changes.
+								const date = Date.UTC(year.year, month.monthNumber - 1, day.dayNumber) / 86400000;
+								if (entry.isSucceeded && !entry.hasFailed) successfulDays.add(date);
+								if (entry.entryId === entryId) completedDay = date;
 							}
+							if (entry.entryId !== entryId) return entry;
 
 							return {
 								...entry,
@@ -494,13 +512,25 @@ export function updateRealGoalEntry(
 				}
 			}
 
+			const recovered = completedDay !== undefined &&
+				earnsFailureRecovery(successfulDays, completedDay);
+
 			return {
 				...thread,
+				goals: recovered ? thread.goals.map((goal) => {
+					if (goal.goalId !== goalId || goal.hasFailed || goal.isCompleted) return goal;
+					const remaining = goal.failureCount ?? 0;
+					const max = goal.maxFailuresAllowed ?? 0;
+					if (remaining >= max) return goal;
+					restoredCount = Math.min(remaining + 1, max);
+					return { ...goal, failureCount: restoredCount };
+				}) : thread.goals,
 				excuses: updatedExcuses,
 				goalCalendar: updatedCalendar,
 			};
 		});
 	});
+	return restoredCount;
 }
 
 export function collectGoalEntriesForGoal(
